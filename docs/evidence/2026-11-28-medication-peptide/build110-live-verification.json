@@ -1,0 +1,81 @@
+{
+  "verified_utc": "2026-11-28T15:42:23.933521+00:00",
+  "release_commit": "69bce0882b86a554a3a04df24174de43785dc91b",
+  "build_number": 110,
+  "github_deployment_status": {
+    "state": "success",
+    "statuses": [
+      {
+        "context": "Vercel \u2013 yfit-app",
+        "state": "success",
+        "description": "Deployment has completed",
+        "target_url": "https://vercel.com/yfit-ai/yfit-app/GknUQDG84QxRqnUVZ7EmTyFSHbxA",
+        "updated_at": "2026-11-28T15:41:55Z"
+      },
+      {
+        "context": "Vercel \u2013 yfit-deploy",
+        "state": "success",
+        "description": "Deployment has completed",
+        "target_url": "https://vercel.com/don-campbells-projects-93f27dc3/yfit-deploy/8Bs4yJo4iPn7Uys8UxGgv4LZXB3i",
+        "updated_at": "2026-11-28T15:42:00Z"
+      }
+    ]
+  },
+  "hosts": [
+    {
+      "host": "https://app.yfitai.com",
+      "version_http": 200,
+      "build_number": 110,
+      "html_http": 200,
+      "executing_html_marker": 110,
+      "entry_js": "/assets/index-CjCF8lh1.js",
+      "entry_http": 200,
+      "entry_mime": "application/javascript; charset=utf-8",
+      "compiled_category_labels": true,
+      "manifest_http": 200,
+      "manifest_cache": "no-cache, no-store, must-revalidate",
+      "manifest_build_id": "build-110",
+      "archive_http": 200,
+      "archive_cache": "no-cache, no-store, must-revalidate",
+      "archive_mime": "application/zip",
+      "archive_bytes": 4671644,
+      "sha256": "fbc69f5c8ff85d4607da1d7c7f57dc9e31abea8ff52fcec3d34c1d683f959ad2",
+      "zip_crc": "passed",
+      "zip_root_metadata": 110,
+      "native_relative_assets": true,
+      "no_embedded_old_zip": true
+    },
+    {
+      "host": "https://yfit-deploy.vercel.app",
+      "version_http": 200,
+      "build_number": 110,
+      "html_http": 200,
+      "executing_html_marker": 110,
+      "entry_js": "/assets/index-CjCF8lh1.js",
+      "entry_http": 200,
+      "entry_mime": "application/javascript; charset=utf-8",
+      "compiled_category_labels": true,
+      "manifest_http": 200,
+      "manifest_cache": "no-cache, no-store, must-revalidate",
+      "manifest_build_id": "build-110",
+      "archive_http": 200,
+      "archive_cache": "no-cache, no-store, must-revalidate",
+      "archive_mime": "application/zip",
+      "archive_bytes": 4671644,
+      "sha256": "fbc69f5c8ff85d4607da1d7c7f57dc9e31abea8ff52fcec3d34c1d683f959ad2",
+      "zip_crc": "passed",
+      "zip_root_metadata": 110,
+      "native_relative_assets": true,
+      "no_embedded_old_zip": true
+    }
+  ],
+  "sequential_food_after": {
+    "http": 200,
+    "result_count": 25,
+    "query": "apple"
+  },
+  "actual_phone_tested": false,
+  "live_patient_save_tested": false,
+  "browser_js_executed": false,
+  "assistant_customer_record_writes": 0
+}

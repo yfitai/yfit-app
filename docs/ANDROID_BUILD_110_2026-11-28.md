@@ -2,7 +2,7 @@
 
 **Date:** November 28, 2026
 
-**Status at preparation:** owner-authorized release; production category field verified; web/native artifacts built and validated. GitHub publication and public-host verification are pending. The live verification section will supersede this preparation status after successful publication.
+**Status:** published through the existing GitHub/Vercel pipeline and independently verified on both public hosts at **15:42:23 UTC**. Source/release commit: `69bce0882b86a554a3a04df24174de43785dc91b`. Actual installed-phone execution and owner-controlled production save/reload remain unverified.
 
 ## Authorization and isolated scope
 
@@ -40,11 +40,17 @@ Packaging test environment caveat: colored nested numeric Node output caused an 
 
 Fictional actual-component tests cover all 20 literal ingredient strengths, category edits across all three types, selected weekdays, schema idempotence/data preservation, peptide logging/stats/history, comparison warnings and multipage provider PDF. Styled local add/edit and keyboard previews sent zero external/non-GET requests; their server was stopped. No live patient save, installed-phone runtime or physical print was tested. Existing jsPDF Unicode, console-only provider/list load errors, missing-dose concurrency and native auth limitations remain outside this change.
 
-The unchanged live food endpoint returned HTTP 200 with **25 apple results** sequentially before deployment at 15:38:31 UTC. A separate sequential after-deployment check is pending.
+The unchanged live food endpoint returned HTTP 200 with **25 apple results** sequentially before deployment at 15:38:31 UTC and again with **25 results after deployment** during final 15:42:23 UTC verification. The checks were not run in parallel.
 
 ## Live publication verification
 
-Pending GitHub fast-forward publication and public-host checks. Verify `app.yfitai.com` and `yfit-deploy.vercel.app` version metadata, HTML marker and served JavaScript, and independently download each host's update manifest/archive. Record HTTP status, cache/MIME headers, byte count, exact SHA-256, ZIP CRC/root metadata/relative paths and compiled category labels. Keep `actual_phone_tested: false` unless the owner supplies actual device evidence.
+Normal fast-forward push advanced existing GitHub main from `20cae3de9b8d9160618299a1f81fa2b79021258a` to source/release commit `69bce0882b86a554a3a04df24174de43785dc91b`. The isolated release worktree was clean and its HEAD matched the direct GitHub main read. Both preexisting Vercel integrations reported success: `yfit-app` at 15:41:55 UTC and `yfit-deploy` at 15:42:00 UTC. No new project/configuration/workflow was created.
+
+At **15:42:23 UTC**, both `https://app.yfitai.com` and `https://yfit-deploy.vercel.app` returned HTTP 200 for version metadata, root HTML, JavaScript, manifest and ZIP. Version and executing HTML identify **110**; served `/assets/index-CjCF8lh1.js` has JavaScript MIME and compiled peptide/supplement category labels. Both independently downloaded archives were **4,671,644 bytes**, matched the exact expected SHA-256 above, passed CRC/root metadata checks and contained native-relative assets with no embedded old ZIPs. Both mutable manifest/archive endpoints serve `no-cache, no-store, must-revalidate`; ZIP MIME is `application/zip`.
+
+Sanitized live evidence is `evidence/2026-11-28-medication-peptide/build110-live-verification.json`, with schema, predeployment food, archive and independent QA receipts alongside it. These GET-only checks executed no browser JavaScript and wrote no customer records. `actual_phone_tested: false` and `live_patient_save_tested: false` are explicit. A later documentation-only commit may advance main; it must not bump or change Build 110 assets.
+
+The canonical `/home/ubuntu/yfit-app-full` checkout intentionally remains on the preserved held Go branch, with its local Build 109 files unchanged. This isolated medication release is not an all-repositories-clean/end-work certification. Admin S3 origin, paused daily posting, held Go work and local hub credential blocker remain untouched.
 
 ## Owner check after publication
 
