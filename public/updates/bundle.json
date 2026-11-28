@@ -1,9 +1,9 @@
 {
-  "version": 109,
-  "buildNumber": 109,
-  "bundleId": "build-109",
+  "version": 110,
+  "buildNumber": 110,
+  "bundleId": "build-110",
   "url": "https://yfit-deploy.vercel.app/updates/bundle.zip",
-  "sha256": "56e835d94229b4d41efc507fd656f935852d54564f02ed29e87b934dd5bce0c9",
-  "size": 4669200,
-  "timestamp": "2026-11-13T22:41:40.379Z"
+  "sha256": "fbc69f5c8ff85d4607da1d7c7f57dc9e31abea8ff52fcec3d34c1d683f959ad2",
+  "size": 4671644,
+  "timestamp": "2026-11-28T15:35:13.280Z"
 }

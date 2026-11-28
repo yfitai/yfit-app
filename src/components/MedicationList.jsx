@@ -6,6 +6,8 @@ import MedicationWeekdayPicker from './MedicationWeekdayPicker'
 import { getWeeklyDoseCount, validateScheduledWeekdays, normalizeScheduledWeekdays, formatScheduledWeekdays, isWeeklyScheduleUnspecified } from '../lib/medicationSchedule'
 import MedicationIngredientEditor from './MedicationIngredientEditor'
 import { getMedicationIngredients, getMedicationIngredientLines, normalizeMedicationIngredients } from '../lib/medicationIngredients'
+import MedicationCategoryPicker from './MedicationCategoryPicker'
+import { getMedicationCategory, groupMedicationsByCategory, medicationCategoryFields, MEDICATION_CATEGORY_LABEL_KEYS } from '../lib/medicationCategory'
 
 // Map stored English values to translation keys for display
 // Build case-insensitive lookup helpers
@@ -61,6 +63,7 @@ export default function MedicationList({ user, onAddMedication }) {
   const [loading, setLoading] = useState(true)
   const [editingId, setEditingId] = useState(null)
   const [editForm, setEditForm] = useState({})
+  const [peptides, setPeptides] = useState([])
 
   useEffect(() => {
     loadData()
@@ -69,55 +72,28 @@ export default function MedicationList({ user, onAddMedication }) {
   const loadData = async () => {
     setLoading(true)
     try {
-      await Promise.all([loadMedications(), loadSupplements()])
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const loadMedications = async () => {
-    try {
       const { data, error } = await supabase
         .from('user_medications')
-        .select(`
-          *,
-          medication:medications(*)
-        `)
+        .select('*, medication:medications(*)')
         .eq('user_id', user.id)
         .eq('is_active', true)
-        .eq('is_supplement', false)
         .order('created_at', { ascending: false })
-
       if (error) throw error
-      setMedications(data || [])
+      const groups = groupMedicationsByCategory(data || [])
+      setMedications(groups.medication)
+      setSupplements(groups.supplement)
+      setPeptides(groups.peptide)
     } catch (error) {
       console.error('Error loading medications:', error)
-    }
-  }
-
-  const loadSupplements = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('user_medications')
-        .select(`
-          *,
-          medication:medications(*)
-        `)
-        .eq('user_id', user.id)
-        .eq('is_active', true)
-        .eq('is_supplement', true)
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-      setSupplements(data || [])
-    } catch (error) {
-      console.error('Error loading supplements:', error)
+    } finally {
+      setLoading(false)
     }
   }
 
   const handleEdit = (item) => {
     setEditingId(item.id)
     setEditForm({
+      category: getMedicationCategory(item),
       dosage: item.dosage,
       frequency: item.frequency,
       scheduled_weekdays: item.scheduled_weekdays || [],
@@ -136,7 +112,7 @@ export default function MedicationList({ user, onAddMedication }) {
     let combinationIngredients
     try {
       combinationIngredients = normalizeMedicationIngredients(editForm.combination_ingredients)
-    } catch (error) {
+    } catch {
       alert(t('medications.ingredientRequired', 'Each ingredient needs a name and prescribed strength. Choose a valid catalog match or leave it unmatched.'))
       return
     }
@@ -146,6 +122,7 @@ export default function MedicationList({ user, onAddMedication }) {
         .from('user_medications')
         .update({
           ...editForm,
+          ...medicationCategoryFields(editForm.category),
           scheduled_weekdays: normalizeScheduledWeekdays(editForm.frequency, editForm.scheduled_weekdays),
           combination_ingredients: combinationIngredients
         })
@@ -181,7 +158,9 @@ export default function MedicationList({ user, onAddMedication }) {
     }
   }
 
-  const renderItem = (item, isSupplement = false) => {
+  const renderItem = (item) => {
+    const category = getMedicationCategory(item)
+    const isSupplement = category === 'supplement'
     const isEditing = editingId === item.id;
     const ingredientLines = getMedicationIngredientLines(item)
 
@@ -193,6 +172,7 @@ export default function MedicationList({ user, onAddMedication }) {
         {isEditing ? (
           // Edit Mode
           <div className="space-y-4">
+            <MedicationCategoryPicker value={editForm.category} onChange={(category) => setEditForm({ ...editForm, category })} />
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 {t('medications.dosage')}
@@ -281,18 +261,19 @@ export default function MedicationList({ user, onAddMedication }) {
             <div className="flex items-start justify-between mb-3">
               <div className="flex items-start gap-3 flex-1">
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
-                  isSupplement ? 'bg-green-100' : 'bg-blue-100'
+                  category === 'peptide' ? 'bg-purple-100' : isSupplement ? 'bg-green-100' : 'bg-blue-100'
                 }`}>
                   {isSupplement ? (
                     <Leaf className="w-5 h-5 text-green-600" />
                   ) : (
-                    <Pill className="w-5 h-5 text-blue-600" />
+                    <Pill className={`w-5 h-5 ${category === 'peptide' ? 'text-purple-600' : 'text-blue-600'}`} />
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
                   <h3 className="text-lg font-semibold text-gray-800">
                     {item.medication?.name || item.custom_name}
                   </h3>
+                  <p className="text-xs text-gray-600">{t(MEDICATION_CATEGORY_LABEL_KEYS[category])}</p>
                   {ingredientLines.length > 0 && (
                     <ul className="mt-1 pl-5 list-disc space-y-1 text-sm text-gray-700" aria-label={t('medications.ingredients', 'Ingredients')}>
                       {ingredientLines.map((line, index) => <li key={index} className="break-words">{line}</li>)}
@@ -381,13 +362,13 @@ export default function MedicationList({ user, onAddMedication }) {
     )
   }
 
-  if (medications.length === 0 && supplements.length === 0) {
+  if (medications.length === 0 && supplements.length === 0 && peptides.length === 0) {
     return (
       <div className="text-center py-12">
         <Pill className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-        <h3 className="text-xl font-semibold text-gray-700 mb-2">{t('medications.noMedicationsYet', 'No Medications or Supplements Yet')}</h3>
+        <h3 className="text-xl font-semibold text-gray-700 mb-2">{t('medications.noCategoryItems', 'No Medications, Supplements or Peptides Yet')}</h3>
         <p className="text-gray-500 mb-6">
-          {t('medications.noMedicationsDesc', 'Start by adding your current medications and supplements to track them.')}
+          {t('medications.noCategoryItemsDesc', 'Add your current medications, supplements or peptides to track them.')}
         </p>
         <button
           onClick={onAddMedication}
@@ -415,7 +396,7 @@ export default function MedicationList({ user, onAddMedication }) {
           </div>
 
           <div className="space-y-4">
-            {medications.map((med) => renderItem(med, false))}
+            {medications.map((med) => renderItem(med))}
           </div>
         </div>
       )}
@@ -434,8 +415,17 @@ export default function MedicationList({ user, onAddMedication }) {
           </div>
 
           <div className="space-y-4">
-            {supplements.map((supp) => renderItem(supp, true))}
+            {supplements.map((supp) => renderItem(supp))}
           </div>
+        </div>
+      )}
+      {peptides.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2 mb-4">
+            <Pill className="w-6 h-6 text-purple-600" />
+            {t('medications.currentPeptides', 'Current Peptides')} ({peptides.length})
+          </h2>
+          <div className="space-y-4">{peptides.map(item => renderItem(item))}</div>
         </div>
       )}
     </div>

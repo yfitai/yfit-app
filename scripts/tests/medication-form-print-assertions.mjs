@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { jsPDF } from 'jspdf';
 import * as ingredients from '../../src/lib/medicationIngredients.js';
 import * as schedule from '../../src/lib/medicationSchedule.js';
+import * as categories from '../../src/lib/medicationCategory.js';
 const require = createRequire(import.meta.url);
 let passed = 0;
 const pass = label => { passed++; console.log(`PASS ${label}`); };
@@ -15,7 +16,7 @@ const t = (key, fallback) => typeof fallback === 'string' ? fallback : key;
 const ids = [1,2,3,4,5].map(n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`);
 const rows = [1,2,3,4].map((n,i) => ({name:`Fictional ingredient ${n}`,dosage:`Fictional label strength ${n}`,medication_id:ids[i]}));
 const parent = {id:'fictional-parent',custom_name:'Fictional compound parent',dosage:'Fictional directions',frequency:'Twice weekly',scheduled_weekdays:[1,4],combination_ingredients:rows,route:'Oral',start_date:'2026-01-01',notes:'Fictional notes',prescriber_name:'Fictional prescriber'};
-const form = {dosage:parent.dosage,frequency:parent.frequency,scheduled_weekdays:[1,4],combination_ingredients:rows,route:'Oral',start_date:parent.start_date,prescriber_id:'',pharmacy:'',refills_remaining:'',notes:parent.notes};
+const form = {category:'medication',dosage:parent.dosage,frequency:parent.frequency,scheduled_weekdays:[1,4],combination_ingredients:rows,route:'Oral',start_date:parent.start_date,prescriber_id:'',pharmacy:'',refills_remaining:'',notes:parent.notes};
 const custom = {...form,custom_name:parent.custom_name,custom_generic_name:'',is_supplement:false};
 const existing = [{id:'fictional-existing',custom_name:'Fictional existing parent',is_supplement:null,medication_id:ids[0],medication:{id:ids[0],name:rows[0].name}}, {id:'fictional-supplement',custom_name:'Fictional unmatched supplement',is_supplement:true,medication_id:null}];
 function client({fail=false,meds=existing}={}) {
@@ -33,7 +34,8 @@ async function harness(name,initial,db=client(),PDF=jsPDF) {
   const react={...React,useState(value){const i=cursor++;if(!(i in states))states[i]=typeof value==='function'?value():value;return [states[i],next=>{states[i]=typeof next==='function'?next(states[i]):next}]},useEffect(){},useRef(value){const i=refCursor++;return refs[i]||=( {current:value} )}};
   const editor=({value})=>React.createElement('section',{'data-ingredient-editor':true},(value||[]).map((r,i)=>React.createElement('div',{key:i},`${r.name} — ${r.dosage}`)));
   const picker=({frequency,days})=>React.createElement('div',{'data-weekday-picker':true},`${frequency}: ${(days||[]).join(',')}`);
-  const imports={react,'react-i18next':{useTranslation:()=>({t,i18n:{language:'en',resolvedLanguage:'en'}})},'../lib/supabase':{supabase:db,getUserProfile(){throw new Error('Unexpected profile access')}},'../lib/medicationIngredients':ingredients,'../lib/medicationSchedule':schedule,'./MedicationIngredientEditor':{__esModule:true,default:editor},'./MedicationWeekdayPicker':{__esModule:true,default:picker},jspdf:{jsPDF:PDF}};
+  const categoryPicker=({value})=>React.createElement('div',{'data-category-picker':true},value);
+  const imports={react,'react-i18next':{useTranslation:()=>({t,i18n:{language:'en',resolvedLanguage:'en'}})},'../lib/supabase':{supabase:db,getUserProfile(){throw new Error('Unexpected profile access')}},'../lib/medicationIngredients':ingredients,'../lib/medicationSchedule':schedule,'../lib/medicationCategory':categories,'./MedicationCategoryPicker':{__esModule:true,default:categoryPicker},'./MedicationIngredientEditor':{__esModule:true,default:editor},'./MedicationWeekdayPicker':{__esModule:true,default:picker},jspdf:{jsPDF:PDF}};
   const {code}=await transform(fs.readFileSync(`src/components/${name}.jsx`,'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'});
   const module={exports:{}};
   vm.runInThisContext(`(function(require,module,exports,alert,confirm,window){${code}\n})`)(id=>id in imports?imports[id]:require(id),module,module.exports,msg=>alerts.push(msg),()=>true,{print(){}});

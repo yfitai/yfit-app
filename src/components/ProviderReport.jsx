@@ -5,6 +5,7 @@ import { FileText, Printer, Download, Plus, User, Trash2 } from 'lucide-react'
 import { jsPDF } from 'jspdf'
 import { getMedicationIngredientLines } from '../lib/medicationIngredients'
 import { formatScheduledWeekdays, isWeeklyScheduleUnspecified } from '../lib/medicationSchedule'
+import { groupMedicationsByCategory } from '../lib/medicationCategory'
 
 export default function ProviderReport({ user }) {
   const { t, i18n } = useTranslation()
@@ -26,6 +27,7 @@ export default function ProviderReport({ user }) {
     email: '',
     address: ''
   })
+  const [peptides, setPeptides] = useState([])
 
   useEffect(() => {
     loadData()
@@ -37,8 +39,7 @@ export default function ProviderReport({ user }) {
       const profileData = await getUserProfile(user.id)
       setProfile(profileData)
       await Promise.all([
-        loadMedications(),
-        loadSupplements(),
+        loadMedicationGroups(),
         loadAllergies(),
         loadProviders()
       ])
@@ -47,66 +48,38 @@ export default function ProviderReport({ user }) {
     }
   }
 
-  const loadMedications = async () => {
+  const loadMedicationGroups = async () => {
     try {
-      const { data: explicitMeds, error: err1 } = await supabase
-        .from('user_medications')
-        .select(`*, medication:medications(*)`)
-        .eq('user_id', user.id)
-        .eq('is_active', true)
-        .eq('is_supplement', false)
-        .order('created_at')
+      // One unfiltered active-row query preserves legacy NULL flags and lets an
+      // explicit category override the old supplement flag without duplication.
+      const [activeRows, legacySupplements] = await Promise.all([
+        supabase.from('user_medications')
+          .select(`*, medication:medications(*)`)
+          .eq('user_id', user.id)
+          .eq('is_active', true)
+          .order('created_at'),
+        supabase.from('user_supplements')
+          .select(`*, supplement:vitamins_supplements(*)`)
+          .eq('user_id', user.id)
+          .eq('is_active', true)
+          .order('created_at')
+      ])
+      if (activeRows.error) throw activeRows.error
+      if (legacySupplements.error) throw legacySupplements.error
 
-      if (err1) console.error('[ProviderReport] Error loading explicit meds:', err1)
-
-      const { data: nullFlagMeds, error: err2 } = await supabase
-        .from('user_medications')
-        .select(`*, medication:medications(*)`)
-        .eq('user_id', user.id)
-        .eq('is_active', true)
-        .is('is_supplement', null)
-        .order('created_at')
-
-      if (err2) console.error('[ProviderReport] Error loading null-flag meds:', err2)
-
-      const combined = [...(explicitMeds || []), ...(nullFlagMeds || [])]
-      setMedications(combined)
+      const groups = groupMedicationsByCategory(activeRows.data || [])
+      setMedications(groups.medication)
+      setPeptides(groups.peptide)
+      setSupplements([
+        ...(legacySupplements.data || []),
+        ...groups.supplement.map(item => ({
+          ...item,
+          supplement: item.medication || null,
+          custom_name: item.custom_name || item.medication?.name || 'Unknown Supplement'
+        }))
+      ])
     } catch (error) {
-      console.error('Error loading medications:', error)
-    }
-  }
-
-  const loadSupplements = async () => {
-    try {
-      const { data: suppData, error: suppError } = await supabase
-        .from('user_supplements')
-        .select(`*, supplement:vitamins_supplements(*)`)
-        .eq('user_id', user.id)
-        .eq('is_active', true)
-        .order('created_at')
-
-      if (suppError) console.error('Error loading user_supplements:', suppError)
-
-      const { data: customSuppData, error: customSuppError } = await supabase
-        .from('user_medications')
-        .select(`*, medication:medications(*)`)
-        .eq('user_id', user.id)
-        .eq('is_active', true)
-        .eq('is_supplement', true)
-        .order('created_at')
-
-      if (customSuppError) console.error('Error loading custom supplements:', customSuppError)
-
-      const normalizedCustomSupps = (customSuppData || []).map(s => ({
-        ...s,
-        supplement: s.medication || null,
-        custom_name: s.custom_name || s.medication?.name || 'Unknown Supplement'
-      }))
-
-      const combined = [...(suppData || []), ...normalizedCustomSupps]
-      setSupplements(combined)
-    } catch (error) {
-      console.error('Error loading supplements:', error)
+      console.error('Error loading medication groups:', error)
     }
   }
 
@@ -316,10 +289,12 @@ export default function ProviderReport({ user }) {
         y += 4
       }
 
-      // ── Medications ──
-      if (medications.length > 0) {
-        sectionHeader('Current Medications', 37, 99, 235)
-        medications.forEach((med, i) => {
+      // Medications and peptides share literal parent/ingredient rendering, but
+      // are separate sections; no dose conversion or catalog inference occurs.
+      const writeMedicationSection = (items, title, color) => {
+        if (items.length === 0) return
+        sectionHeader(title, ...color)
+        items.forEach((med, i) => {
           const medName = med.medication?.name || med.custom_name || 'Unknown Medication'
           const dosage = med.dosage || 'N/A'
           const frequency = med.frequency || 'N/A'
@@ -349,13 +324,20 @@ export default function ProviderReport({ user }) {
           const weekdayLines = weekdays || isWeeklyScheduleUnspecified(med)
             ? doc.splitTextToSize(`Dosing days: ${weekdays || 'Not specified — choose dosing days'}`, contentW - 12)
             : []
-          reserveParentGroup(nameLines.length * 5 + (ingredientLines.length + genericLines.length + detailLines.length + weekdayLines.length) * 4 + 5)
+          const providerLines = med.prescriber_name
+            ? doc.splitTextToSize(`Prescribed by: ${med.prescriber_name}`, contentW - 12)
+            : []
+          const noteLines = med.notes
+            ? doc.splitTextToSize(`Notes: ${med.notes}`, contentW - 12)
+            : []
+          reserveParentGroup(nameLines.length * 5 + (ingredientLines.length + genericLines.length + detailLines.length + weekdayLines.length + providerLines.length + noteLines.length) * 4 + 6)
           // Left accent bar
-          doc.setFillColor(37, 99, 235)
+          doc.setFillColor(...color)
           doc.rect(margin, y - 3, 2, 14, 'F')
 
           doc.setFontSize(11)
           doc.setFont(undefined, 'bold')
+          doc.setTextColor(17, 24, 39)
           writeWrappedLines(nameLines, margin + 6, 5)
 
           doc.setFontSize(9)
@@ -377,34 +359,17 @@ export default function ProviderReport({ user }) {
           doc.setTextColor(75, 85, 99)
           writeWrappedLines(detailLines, margin + 6)
           writeWrappedLines(weekdayLines, margin + 6)
+          writeWrappedLines(providerLines, margin + 6)
+          writeWrappedLines(noteLines, margin + 6)
           doc.setTextColor(17, 24, 39)
-          y += 1
-
-          if (med.prescriber_name) {
-            checkPage(6)
-            doc.setFontSize(9)
-            doc.setTextColor(75, 85, 99)
-            doc.text(`Prescribed by: ${med.prescriber_name}`, margin + 6, y)
-            doc.setTextColor(17, 24, 39)
-            y += 5
-          }
-
-          if (med.notes) {
-            checkPage(8)
-            const noteLines = doc.splitTextToSize(`Notes: ${med.notes}`, contentW - 12)
-            doc.setFontSize(9)
-            doc.setTextColor(75, 85, 99)
-            noteLines.forEach(line => {
-              checkPage(5)
-              doc.text(line, margin + 6, y)
-              y += 4
-            })
-            doc.setTextColor(17, 24, 39)
-          }
-          y += 5
+          y += 6
         })
         y += 2
-      } else {
+      }
+
+      // ── Medications ──
+      writeMedicationSection(medications, t('medications.currentMedications', 'Current Medications'), [37, 99, 235])
+      if (medications.length === 0) {
         checkPage(10)
         doc.setFontSize(10)
         doc.setTextColor(107, 114, 128)
@@ -412,6 +377,9 @@ export default function ProviderReport({ user }) {
         doc.setTextColor(17, 24, 39)
         y += 10
       }
+
+      // ── Peptides ──
+      writeMedicationSection(peptides, t('medications.currentPeptides', 'Current Peptides'), [124, 58, 237])
 
       // ── Supplements ──
       if (supplements.length > 0) {
@@ -622,13 +590,16 @@ export default function ProviderReport({ user }) {
           </div>
         )}
 
-        {/* Medications */}
-        {medications.length > 0 ? (
-          <div className="mb-8">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">{t('medications.currentMedications')}</h2>
+        {/* Distinct medication and peptide groups; each parent keeps its details. */}
+        {[
+          { category: 'medication', items: medications, heading: t('medications.currentMedications', 'Current Medications'), accent: 'border-blue-500' },
+          { category: 'peptide', items: peptides, heading: t('medications.currentPeptides', 'Current Peptides'), accent: 'border-violet-500' }
+        ].map(({ category, items, heading, accent }) => items.length > 0 ? (
+          <section key={category} className="mb-8" aria-label={heading}>
+            <h2 className="text-xl font-bold text-gray-900 mb-4">{heading}</h2>
             <div className="space-y-4">
-              {medications.map((med, index) => (
-                <div key={index} className="border-l-4 border-blue-500 pl-4 py-2" style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+              {items.map((med, index) => (
+                <div key={med.id || index} className={`border-l-4 ${accent} pl-4 py-2`} style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}>
                   <h3 className="font-semibold text-gray-900 text-lg">
                     {med.medication?.name || med.custom_name}
                   </h3>
@@ -665,7 +636,7 @@ export default function ProviderReport({ user }) {
                     {med.route && (
                       <div className="flex flex-col">
                         <span className="text-gray-600">{t('medications.route')}:</span>
-                        <span className="font-medium">{med.route}</span>
+                        <span className="font-medium break-words">{med.route}</span>
                       </div>
                     )}
                     {med.start_date && (
@@ -678,25 +649,25 @@ export default function ProviderReport({ user }) {
                     )}
                   </div>
                   {med.prescriber_name && (
-                    <p className="text-sm text-gray-600 mt-2">
+                    <p className="text-sm text-gray-600 mt-2 break-words">
                       {t('medications.prescribedBy', 'Prescribed by')}: {med.prescriber_name}
                     </p>
                   )}
                   {med.notes && (
-                    <p className="text-sm text-gray-700 mt-2 bg-gray-50 p-2 rounded">
+                    <p className="text-sm text-gray-700 mt-2 bg-gray-50 p-2 rounded break-words">
                       <span className="font-medium">{t('medications.notes', 'Notes')}:</span> {med.notes}
                     </p>
                   )}
                 </div>
               ))}
             </div>
-          </div>
-        ) : (
-          <div className="mb-8">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">{t('medications.currentMedications')}</h2>
+          </section>
+        ) : category === 'medication' ? (
+          <section key={category} className="mb-8" aria-label={heading}>
+            <h2 className="text-xl font-bold text-gray-900 mb-4">{heading}</h2>
             <p className="text-gray-500 italic">{t('medications.noMedications')}</p>
-          </div>
-        )}
+          </section>
+        ) : null)}
 
         {/* Supplements */}
         {supplements.length > 0 && (

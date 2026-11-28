@@ -6,6 +6,8 @@ import MedicationWeekdayPicker from './MedicationWeekdayPicker'
 import { getWeeklyDoseCount, validateScheduledWeekdays, normalizeScheduledWeekdays } from '../lib/medicationSchedule'
 import MedicationIngredientEditor from './MedicationIngredientEditor'
 import { normalizeMedicationIngredients, checkMedicationInteractions } from '../lib/medicationIngredients'
+import MedicationCategoryPicker from './MedicationCategoryPicker'
+import { medicationCategoryFields } from '../lib/medicationCategory'
 
 export default function MedicationSearch({ user }) {
   const { t } = useTranslation()
@@ -19,6 +21,7 @@ export default function MedicationSearch({ user }) {
   const [showCustomForm, setShowCustomForm] = useState(false)
 
   const [form, setForm] = useState({
+    category: 'medication',
     dosage: '',
     frequency: '',
     scheduled_weekdays: [],
@@ -34,7 +37,7 @@ export default function MedicationSearch({ user }) {
   const [customForm, setCustomForm] = useState({
     custom_name: '',
     custom_generic_name: '',
-    is_supplement: false,
+    category: 'medication',
     dosage: '',
     frequency: '',
     scheduled_weekdays: [],
@@ -112,7 +115,7 @@ export default function MedicationSearch({ user }) {
     let combinationIngredients
     try {
       combinationIngredients = normalizeMedicationIngredients((showCustomForm ? customForm : form).combination_ingredients)
-    } catch (error) {
+    } catch {
       setSafetyCheck({ draftKey, status: 'invalid', message: t('medications.ingredientRequired', 'Each ingredient needs a name and prescribed strength. Choose a valid catalog match or leave it unmatched.') })
       return
     }
@@ -161,17 +164,18 @@ export default function MedicationSearch({ user }) {
     let combinationIngredients
     try {
       combinationIngredients = normalizeMedicationIngredients(form.combination_ingredients)
-    } catch (error) {
+    } catch {
       alert(t('medications.ingredientRequired', 'Each ingredient needs a name and prescribed strength. Choose a valid catalog match or leave it unmatched.'))
       return
     }
 
     try {
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from('user_medications')
         .insert({
           user_id: user.id,
           medication_id: selectedMed.id,
+          ...medicationCategoryFields(form.category),
           dosage: form.dosage,
           frequency: form.frequency,
           scheduled_weekdays: normalizeScheduledWeekdays(form.frequency, form.scheduled_weekdays),
@@ -191,6 +195,7 @@ export default function MedicationSearch({ user }) {
       alert('Medication added successfully!')
       setSelectedMed(null)
       setForm({
+        category: 'medication',
         dosage: '',
         frequency: '',
         scheduled_weekdays: [],
@@ -223,19 +228,19 @@ export default function MedicationSearch({ user }) {
     let combinationIngredients
     try {
       combinationIngredients = normalizeMedicationIngredients(customForm.combination_ingredients)
-    } catch (error) {
+    } catch {
       alert(t('medications.ingredientRequired', 'Each ingredient needs a name and prescribed strength. Choose a valid catalog match or leave it unmatched.'))
       return
     }
 
     try {
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from('user_medications')
         .insert({
           user_id: user.id,
           custom_name: customForm.custom_name,
           custom_generic_name: customForm.custom_generic_name || null,
-          is_supplement: customForm.is_supplement,
+          ...medicationCategoryFields(customForm.category),
           dosage: customForm.dosage,
           frequency: customForm.frequency,
           scheduled_weekdays: normalizeScheduledWeekdays(customForm.frequency, customForm.scheduled_weekdays),
@@ -254,7 +259,7 @@ export default function MedicationSearch({ user }) {
       setCustomForm({
         custom_name: '',
         custom_generic_name: '',
-        is_supplement: false,
+        category: 'medication',
         dosage: '',
         frequency: '',
         scheduled_weekdays: [],
@@ -447,6 +452,9 @@ export default function MedicationSearch({ user }) {
                 Add {selectedMed.name}
               </h3>
 
+              <div className="mb-4">
+                <MedicationCategoryPicker value={form.category} onChange={(category) => setForm({ ...form, category })} />
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -645,19 +653,7 @@ export default function MedicationSearch({ user }) {
               />
             </div>
 
-            <div className="md:col-span-2">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={customForm.is_supplement}
-                  onChange={(e) => setCustomForm({ ...customForm, is_supplement: e.target.checked })}
-                  className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                />
-                <span className="text-sm font-medium text-gray-700">
-                  {t('medications.isSupplementLabel', 'This is a supplement/vitamin (not a prescription medication)')}
-                </span>
-              </label>
-            </div>
+            <MedicationCategoryPicker value={customForm.category} onChange={(category) => setCustomForm({ ...customForm, category })} />
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">

@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { AlertTriangle, Shield } from 'lucide-react'
 import MedicationIngredientEditor from './MedicationIngredientEditor'
 import { checkMedicationInteractions, getMedicationIngredientLines, normalizeMedicationIngredients, searchMedicationCatalog, isMedicationCatalogId } from '../lib/medicationIngredients'
+import { groupMedicationsByCategory } from '../lib/medicationCategory'
 
 const blankProposal = () => ({ custom_name: '', dosage: '', medication_id: null, combination_ingredients: null })
 const severityColors = (severity) => {
@@ -68,6 +69,7 @@ export default function InteractionChecker({ user }) {
   const [comparing, setComparing] = useState(false)
   const [parentMatches, setParentMatches] = useState([])
   const [lookupStatus, setLookupStatus] = useState('')
+  const [peptides, setPeptides] = useState([])
   const dataRun = useRef(0)
   const compareRun = useRef(0)
   const lookupRun = useRef(0)
@@ -105,8 +107,10 @@ export default function InteractionChecker({ user }) {
       setLoading(false)
       return
     }
-    setMedications(active.value.filter((item) => !item.is_supplement))
-    setSupplements(active.value.filter((item) => item.is_supplement))
+    const groups = groupMedicationsByCategory(active.value)
+    setMedications(groups.medication)
+    setSupplements(groups.supplement)
+    setPeptides(groups.peptide)
     try {
       const result = await checkMedicationInteractions(supabase, active.value)
       if (version === dataRun.current) setCurrentResult(result)
@@ -120,6 +124,7 @@ export default function InteractionChecker({ user }) {
   useEffect(() => {
     setMedications([])
     setSupplements([])
+    setPeptides([])
     setSafetyAlerts([])
     setProposal(blankProposal())
     setProposedError('')
@@ -180,8 +185,10 @@ export default function InteractionChecker({ user }) {
     try {
       const active = await fetchActive()
       if (currentVersion !== dataRun.current) return
-      setMedications(active.filter((item) => !item.is_supplement))
-      setSupplements(active.filter((item) => item.is_supplement))
+      const groups = groupMedicationsByCategory(active)
+      setMedications(groups.medication)
+      setSupplements(groups.supplement)
+      setPeptides(groups.peptide)
       const draft = { ...proposal, id: '__proposed__', custom_name: proposal.custom_name.trim(), dosage: proposal.dosage.trim(), combination_ingredients: ingredients }
       const [current, comparison] = await Promise.all([checkMedicationInteractions(supabase, active), checkMedicationInteractions(supabase, active, draft)])
       if (currentVersion === dataRun.current) setCurrentResult(current)
@@ -273,8 +280,8 @@ export default function InteractionChecker({ user }) {
           {t('medications.refreshInteractionCheck', 'Reload current medications and recheck')}
         </button>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        {[{ count: medications.length, label: t('medications.activeMedications', 'Active medications') }, { count: supplements.length, label: t('medications.activeSupplements', 'Active supplements') }, { count: safetyAlerts.length, label: t('medications.activeSafetyAlerts', 'Active safety alerts') }].map((summary, index) => <div key={index} className="border border-gray-200 bg-gray-50 rounded-lg p-4 flex gap-3 items-center">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        {[{ count: medications.length, label: t('medications.activeMedications', 'Active medications') }, { count: supplements.length, label: t('medications.activeSupplements', 'Active supplements') }, { count: peptides.length, label: t('medications.peptides', 'Peptides') }, { count: safetyAlerts.length, label: t('medications.activeSafetyAlerts', 'Active safety alerts') }].map((summary, index) => <div key={index} className="border border-gray-200 bg-gray-50 rounded-lg p-4 flex gap-3 items-center">
           <Shield className="w-6 h-6 text-gray-500" aria-hidden="true" /><div><p className="text-2xl font-bold text-gray-800">{summary.count}</p><p className="text-sm text-gray-600">{summary.label}</p></div>
         </div>)}
       </div>
@@ -336,7 +343,8 @@ export default function InteractionChecker({ user }) {
 
       {renderList(medications, t('medications.currentMedications', 'Current medications'))}
       {renderList(supplements, t('medications.supplementsVitamins', 'Supplements and vitamins'))}
-      {!loading && !checkError && medications.length === 0 && supplements.length === 0 && <p className="text-gray-600 mb-6">{t('medications.noMedsToCheck', 'No medications to check')}</p>}
+      {renderList(peptides, t('medications.currentPeptides', 'Current peptides'))}
+      {!loading && !checkError && medications.length === 0 && supplements.length === 0 && peptides.length === 0 && <p className="text-gray-600 mb-6">{t('medications.noMedsToCheck', 'No medications to check')}</p>}
       <div className="mt-8 p-4 bg-gray-50 border border-gray-200 rounded-lg">
         <p className="text-xs text-gray-600"><strong>{t('medications.disclaimer', 'Disclaimer')}:</strong> {t('medications.disclaimerText', 'This interaction checker is for informational purposes only. It does not replace professional medical advice. Always consult your healthcare provider before making changes to your medications. If you experience any adverse effects, seek immediate medical attention.')}</p>
       </div>

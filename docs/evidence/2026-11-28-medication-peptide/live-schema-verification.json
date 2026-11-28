@@ -1,0 +1,16 @@
+{
+  "time_utc": "2026-11-28T15:38:03.091377+00:00",
+  "project": "mxggxpoxgqubojvumjlt",
+  "selected_fields": [
+    "id",
+    "category",
+    "is_supplement",
+    "scheduled_weekdays",
+    "combination_ingredients"
+  ],
+  "schema_query_success": true,
+  "returned_rows": 0,
+  "no_patient_rows_read": true,
+  "assistant_data_writes": 0,
+  "ddl_applied_by": "owner SQL Editor success report"
+}

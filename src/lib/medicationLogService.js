@@ -1,4 +1,5 @@
 import { getMissingMedicationLogs, getScheduledDoseCount } from './medicationSchedule.js'
+import { getMedicationCategory } from './medicationCategory.js'
 
 export const medicationLocalDateKey = (date) => {
   const value = new Date(date)
@@ -50,8 +51,12 @@ export function canToggleMedicationLog(log, medication, date = new Date()) {
 
 // Historical totals use the persisted dose records. The current selected weekdays
 // must not be used to invent, erase or relabel a past medication schedule.
+// Historical categories come from the joined user_medication row, NOT an immutable
+// category-at-dose-time snapshot. Today's counts prefer current rows by id so a
+// category edit cannot drop a taken dose when the log's join is stale or missing.
 export function calculateMedicationAdherence(medications, logs, today = new Date()) {
   const todayKey = medicationLocalDateKey(today)
+  const currentById = new Map(medications.map(med => [med.id, med]))
   const { end } = medicationDayBounds(today)
   const oldest = new Date(today)
   oldest.setHours(0, 0, 0, 0)
@@ -73,20 +78,28 @@ export function calculateMedicationAdherence(medications, logs, today = new Date
       ? medications.flatMap(med => Array.from({ length: getScheduledDoseCount(med, today) }, () => ({
           user_medication_id: med.id,
           medication_name: med.custom_name || med.medication?.name || '',
+          category: getMedicationCategory(med),
           is_supplement: Boolean(med.is_supplement)
         })))
       : recordedLogs.map(log => ({
           user_medication_id: log.user_medication_id,
           medication_name: log.user_medication?.custom_name || log.user_medication?.medication?.name || '',
+          category: getMedicationCategory(log.user_medication),
           is_supplement: Boolean(log.user_medication?.is_supplement)
         }))
     const includedLogs = key === todayKey
       ? medications.flatMap(med => getActionableMedicationLogs(med, recordedLogs, today))
       : recordedLogs
     const result = { date }
-    for (const [prefix, isSupplement] of [['med', false], ['supp', true]]) {
-      const expectedDoses = expected.filter(dose => dose.is_supplement === isSupplement)
-      const typeLogs = includedLogs.filter(log => Boolean(log.user_medication?.is_supplement) === isSupplement)
+    for (const [prefix, category, missedKey] of [
+      ['med', 'medication', 'missedMeds'],
+      ['supp', 'supplement', 'missedSupps'],
+      ['peptide', 'peptide', 'missedPeptides']
+    ]) {
+      const expectedDoses = expected.filter(dose => dose.category === category)
+      const typeLogs = includedLogs.filter(log => getMedicationCategory(
+        key === todayKey ? currentById.get(log.user_medication_id) || log.user_medication : log.user_medication
+      ) === category)
       const takenById = new Map()
       for (const log of typeLogs.filter(value => value.status === 'taken')) {
         takenById.set(log.user_medication_id, (takenById.get(log.user_medication_id) || 0) + 1)
@@ -107,7 +120,7 @@ export function calculateMedicationAdherence(medications, logs, today = new Date
       result[`${prefix}Total`] = expectedDoses.length
       result[`${prefix}Missed`] = missed.length
       result[`${prefix}Rate`] = expectedDoses.length ? Math.round(taken / expectedDoses.length * 100) : 0
-      result[isSupplement ? 'missedSupps' : 'missedMeds'] = missed
+      result[missedKey] = missed
     }
     return result
   })
@@ -121,8 +134,9 @@ export function calculateMedicationAdherence(medications, logs, today = new Date
     stats: {
       todayMedTaken: current.medTaken, todayMedTotal: current.medTotal, todayMedRate: current.medRate,
       todaySuppTaken: current.suppTaken, todaySuppTotal: current.suppTotal, todaySuppRate: current.suppRate,
-      overallMedRate: average('med'), overallSuppRate: average('supp'),
-      daysTracked: breakdown.filter(day => day.medTotal || day.suppTotal).length
+      todayPeptideTaken: current.peptideTaken, todayPeptideTotal: current.peptideTotal, todayPeptideRate: current.peptideRate,
+      overallMedRate: average('med'), overallSuppRate: average('supp'), overallPeptideRate: average('peptide'),
+      daysTracked: breakdown.filter(day => day.medTotal || day.suppTotal || day.peptideTotal).length
     }
   }
 }

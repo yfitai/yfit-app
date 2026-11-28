@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { supabase } from '../lib/supabase'
 import { Check, Clock, TrendingUp, Pill } from 'lucide-react'
 import { getScheduledDoseCount, isWeeklyScheduleUnspecified, formatScheduledWeekdays } from '../lib/medicationSchedule'
+import { groupMedicationsByCategory } from '../lib/medicationCategory'
 import {
   loadMedicationDayLogs, medicationLocalDateKey, medicationDayBounds,
   getActionableMedicationLogs, canToggleMedicationLog, calculateMedicationAdherence
@@ -11,13 +12,15 @@ import {
 const emptyStats = {
   todayMedTaken: 0, todayMedTotal: 0, todayMedRate: 0,
   todaySuppTaken: 0, todaySuppTotal: 0, todaySuppRate: 0,
-  overallMedRate: 0, overallSuppRate: 0, daysTracked: 0
+  todayPeptideTaken: 0, todayPeptideTotal: 0, todayPeptideRate: 0,
+  overallMedRate: 0, overallSuppRate: 0, overallPeptideRate: 0, daysTracked: 0
 }
 
 export default function MedicationLog({ user }) {
   const { t, i18n } = useTranslation()
   const [medications, setMedications] = useState([])
   const [supplements, setSupplements] = useState([])
+  const [peptides, setPeptides] = useState([])
   const [todayLogs, setTodayLogs] = useState([])
   const [stats, setStats] = useState(emptyStats)
   const [dailyBreakdown, setDailyBreakdown] = useState([])
@@ -44,6 +47,7 @@ export default function MedicationLog({ user }) {
     setHasLoaded(false)
     setMedications([])
     setSupplements([])
+    setPeptides([])
     setTodayLogs([])
     setStats(emptyStats)
     setDailyBreakdown([])
@@ -71,15 +75,17 @@ export default function MedicationLog({ user }) {
       oldest.setHours(0, 0, 0, 0)
       oldest.setDate(oldest.getDate() - 30)
       const { data: history, error: historyError } = await supabase.from('medication_logs')
-        .select('*, user_medication:user_medications(medication_id, is_supplement, frequency, custom_name, medication:medications(name))')
+        .select('*, user_medication:user_medications(*, medication:medications(name))')
         .eq('user_id', user.id)
         .gte('scheduled_time', oldest.toISOString())
         .lt('scheduled_time', end.toISOString())
       if (historyError) throw historyError
       if (run !== requestId.current) return
       const result = calculateMedicationAdherence(items, history || [], date)
-      setMedications(items.filter(item => !item.is_supplement))
-      setSupplements(items.filter(item => item.is_supplement))
+      const groups = groupMedicationsByCategory(items)
+      setMedications(groups.medication)
+      setSupplements(groups.supplement)
+      setPeptides(groups.peptide)
       setTodayLogs(logs)
       setStats(result.stats)
       setDailyBreakdown(result.breakdown)
@@ -92,7 +98,7 @@ export default function MedicationLog({ user }) {
   }
 
   const handleToggleLog = async (log) => {
-    const med = [...medications, ...supplements].find(item => item.id === log.user_medication_id)
+    const med = [...medications, ...supplements, ...peptides].find(item => item.id === log.user_medication_id)
     if (!canToggleMedicationLog(log, med, new Date()) || togglingIds.current.has(log.id)) return
     togglingIds.current.add(log.id)
     setBusyIds(new Set(togglingIds.current))
@@ -113,14 +119,19 @@ export default function MedicationLog({ user }) {
     }
   }
 
-  const renderDoseGroup = (items, isSupplement) => (
+  const categoryLabels = {
+    medication: { today: t('medications.todaysMedications'), empty: t('medications.noMedsToday'), title: t('medications.medications'), checked: 'bg-blue-600 border-blue-600' },
+    supplement: { today: t('medications.todaysSupplements'), empty: t('medications.noSuppsToday'), title: t('medications.supplementsVitamins'), checked: 'bg-green-600 border-green-600' },
+    peptide: { today: t('medications.todaysPeptides', "Today's Peptides"), empty: t('medications.noPeptidesToday', 'No peptides to track today'), title: t('medications.peptides', 'Peptides'), checked: 'bg-purple-600 border-purple-600' }
+  }
+  const renderDoseGroup = (items, category) => (
     <div className="bg-white border border-gray-200 rounded-lg p-6">
       <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-        {isSupplement ? <TrendingUp className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
-        {t(isSupplement ? 'medications.todaysSupplements' : 'medications.todaysMedications')}
+        {category === 'supplement' ? <TrendingUp className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
+        {categoryLabels[category].today}
       </h3>
       {items.length === 0 ? (
-        <p className="text-gray-500 text-sm">{t(isSupplement ? 'medications.noSuppsToday' : 'medications.noMedsToday')}</p>
+        <p className="text-gray-500 text-sm">{categoryLabels[category].empty}</p>
       ) : (
         <div className="space-y-3">
           {items.map(item => {
@@ -141,7 +152,7 @@ export default function MedicationLog({ user }) {
                     onClick={() => handleToggleLog(log)}
                     className={`w-6 h-6 rounded border-2 flex items-center justify-center transition-colors disabled:opacity-50 ${
                       log.status === 'taken'
-                        ? isSupplement ? 'bg-green-600 border-green-600' : 'bg-blue-600 border-blue-600'
+                        ? categoryLabels[category].checked
                         : 'border-gray-300 hover:border-blue-400'
                     }`}
                   >
@@ -180,15 +191,22 @@ export default function MedicationLog({ user }) {
     </div>
   )
 
-  const actionableIds = new Set([...medications, ...supplements]
+  const actionableIds = new Set([...medications, ...supplements, ...peptides]
     .flatMap(item => getActionableMedicationLogs(item, todayLogs, new Date())).map(log => log.id))
   const otherRecordedDoses = todayLogs.filter(log => !actionableIds.has(log.id) && log.status === 'taken')
   const cards = [
     { title: 'medications.todaysMedications', rate: stats.todayMedRate, taken: stats.todayMedTaken, total: stats.todayMedTotal, color: 'blue', today: true },
     { title: 'medications.overallMedications', rate: stats.overallMedRate, color: 'blue' },
     { title: 'medications.todaysSupplements', rate: stats.todaySuppRate, taken: stats.todaySuppTaken, total: stats.todaySuppTotal, color: 'green', today: true },
-    { title: 'medications.overallSupplements', rate: stats.overallSuppRate, color: 'green' }
+    { title: 'medications.overallSupplements', rate: stats.overallSuppRate, color: 'green' },
+    { title: 'medications.todaysPeptides', fallback: "Today's Peptides", rate: stats.todayPeptideRate, taken: stats.todayPeptideTaken, total: stats.todayPeptideTotal, color: 'purple', today: true },
+    { title: 'medications.overallPeptides', fallback: 'Overall Peptides', rate: stats.overallPeptideRate, color: 'purple' }
   ]
+  const cardColors = {
+    blue: 'bg-blue-50 border-blue-200 text-blue-800',
+    green: 'bg-green-50 border-green-200 text-green-800',
+    purple: 'bg-purple-50 border-purple-200 text-purple-800'
+  }
   return (
     <div className="space-y-6">
       {errorMessage && (
@@ -197,11 +215,11 @@ export default function MedicationLog({ user }) {
           <button type="button" onClick={loadData} className="ml-3 underline">{t('common.retry', 'Retry')}</button>
         </div>
       )}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {cards.map(card => (
-          <div key={card.title} className={`border rounded-lg p-4 ${card.color === 'blue' ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-green-50 border-green-200 text-green-800'}`}>
+          <div key={card.title} className={`border rounded-lg p-4 ${cardColors[card.color]}`}>
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-medium">{t(card.title)}</h3>
+              <h3 className="text-sm font-medium">{card.fallback ? t(card.title, card.fallback) : t(card.title)}</h3>
               {card.today ? <Pill className="w-5 h-5" /> : <TrendingUp className="w-5 h-5" />}
             </div>
             <div className="flex items-baseline gap-2">
@@ -215,8 +233,9 @@ export default function MedicationLog({ user }) {
         ))}
       </div>
       <p className="text-xs text-gray-600">{t('medications.historyUsesRecordedDoses')}</p>
-      {renderDoseGroup(medications, false)}
-      {renderDoseGroup(supplements, true)}
+      {renderDoseGroup(medications, 'medication')}
+      {renderDoseGroup(supplements, 'supplement')}
+      {renderDoseGroup(peptides, 'peptide')}
       {otherRecordedDoses.length > 0 && (
         <div className="rounded-lg border border-gray-200 bg-white p-4">
           <h3 className="font-semibold">{t('medications.otherRecordedDoses')}</h3>
@@ -228,17 +247,21 @@ export default function MedicationLog({ user }) {
           ))}
         </div>
       )}
-      {dailyBreakdown.some(day => day.medTotal || day.suppTotal) && (
+      {dailyBreakdown.some(day => day.medTotal || day.suppTotal || day.peptideTotal) && (
         <div className="bg-white border border-gray-200 rounded-lg p-6">
           <h3 className="text-lg font-semibold mb-4">{t('medications.dailyBreakdown')}</h3>
           <div className="space-y-4">
-            {dailyBreakdown.filter(day => day.medTotal || day.suppTotal).map(day => (
+            {dailyBreakdown.filter(day => day.medTotal || day.suppTotal || day.peptideTotal).map(day => (
               <div key={medicationLocalDateKey(day.date)} className="border border-gray-200 rounded-lg p-4">
                 <h4 className="font-medium text-gray-900 mb-3">{day.date.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</h4>
-                {[['med', false], ['supp', true]].map(([prefix, supplement]) => day[`${prefix}Total`] > 0 && (
+                {[
+                  ['med', 'medication', 'missedMeds'],
+                  ['supp', 'supplement', 'missedSupps'],
+                  ['peptide', 'peptide', 'missedPeptides']
+                ].map(([prefix, category, missedKey]) => day[`${prefix}Total`] > 0 && (
                   <div key={prefix} className="mb-3">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium">{t(supplement ? 'medications.supplementsVitamins' : 'medications.medications')}</span>
+                      <span className="text-sm font-medium">{categoryLabels[category].title}</span>
                       <span className="text-sm font-semibold">{day[`${prefix}Rate`]}% ({day[`${prefix}Taken`]}/{day[`${prefix}Total`]})</span>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -247,7 +270,7 @@ export default function MedicationLog({ user }) {
                           {log.user_medication?.custom_name || log.user_medication?.medication?.name || ''} — {t('medications.taken')}
                         </div>
                       ))}
-                      {day[supplement ? 'missedSupps' : 'missedMeds'].map((missed, index) => (
+                      {day[missedKey].map((missed, index) => (
                         <div key={`${missed.user_medication_id}-${index}`} className="text-xs px-2 py-1 rounded bg-red-100 text-red-800">
                           {missed.medication_name} — {t('medications.missed')}
                         </div>

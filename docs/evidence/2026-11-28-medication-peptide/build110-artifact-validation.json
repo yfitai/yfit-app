@@ -1,0 +1,10 @@
+{
+  "build": 110,
+  "sha256": "fbc69f5c8ff85d4607da1d7c7f57dc9e31abea8ff52fcec3d34c1d683f959ad2",
+  "size": 4671644,
+  "archive_scan": "passed",
+  "text_files": 58,
+  "public_anon_jwt_count": 2,
+  "tailwind_mask_substring_false_positives_excluded_by_token_boundary": true,
+  "no_values_printed": true
+}
